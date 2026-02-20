@@ -1,6 +1,6 @@
 # gonetclip
 
-`gonetclip` is a single-binary LAN clipboard relay written in Go.
+`gonetclip` is a single-binary clipboard relay written in Go.
 
 Run it on one machine, then any device on your local network can open the URL, paste clipboard content, and see a shared in-memory feed.
 
@@ -32,7 +32,6 @@ gonetclip -listen 0.0.0.0:55123
 ## Features
 
 - Single binary with embedded web assets (`go:embed`)
-- Shared append-only feed (newest first)
 - Supports pasted plain text, images, and arbitrary files
 - Non-image files are shared as downloadable attachments
 - Live updates over WebSocket
