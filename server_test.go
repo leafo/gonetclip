@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/base64"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -70,7 +71,8 @@ func TestCreateImageEntry(t *testing.T) {
 
 	imgData := []byte("fake-image-bytes")
 	created := mustCreateEntry(t, ts.URL, CreateEntryRequest{
-		Image: &ImagePayload{
+		File: &FilePayload{
+			Name:       "image.png",
 			MIME:       "image/png",
 			DataBase64: base64.StdEncoding.EncodeToString(imgData),
 		},
@@ -81,6 +83,58 @@ func TestCreateImageEntry(t *testing.T) {
 	}
 	if created.ImageBase64 == "" {
 		t.Fatalf("expected image data in response")
+	}
+	if created.FileDownloadURL == "" {
+		t.Fatalf("expected download URL for image file")
+	}
+}
+
+func TestCreateGenericFileEntryAndDownload(t *testing.T) {
+	srv := NewServer(0)
+	ts := httptest.NewServer(srv.Routes())
+	defer ts.Close()
+
+	fileData := []byte("raw-binary-data")
+	created := mustCreateEntry(t, ts.URL, CreateEntryRequest{
+		File: &FilePayload{
+			Name:       "notes.pdf",
+			MIME:       "application/pdf",
+			DataBase64: base64.StdEncoding.EncodeToString(fileData),
+		},
+	})
+
+	if created.FileName != "notes.pdf" {
+		t.Fatalf("expected file name notes.pdf, got %q", created.FileName)
+	}
+	if created.FileMIME != "application/pdf" {
+		t.Fatalf("expected file mime application/pdf, got %q", created.FileMIME)
+	}
+	if created.FileDownloadURL == "" {
+		t.Fatalf("expected file download URL")
+	}
+	if created.ImageBase64 != "" {
+		t.Fatalf("expected non-image entry to omit image preview data")
+	}
+
+	res, err := http.Get(ts.URL + created.FileDownloadURL)
+	if err != nil {
+		t.Fatalf("download file: %v", err)
+	}
+	defer res.Body.Close()
+
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("expected status %d, got %d", http.StatusOK, res.StatusCode)
+	}
+	if got := res.Header.Get("Content-Type"); got != "application/pdf" {
+		t.Fatalf("expected content-type application/pdf, got %q", got)
+	}
+
+	gotData, err := io.ReadAll(res.Body)
+	if err != nil {
+		t.Fatalf("read download body: %v", err)
+	}
+	if !bytes.Equal(gotData, fileData) {
+		t.Fatalf("downloaded file data mismatch")
 	}
 }
 

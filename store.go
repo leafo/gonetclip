@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/base64"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -18,13 +19,14 @@ func NewStore() *Store {
 	return &Store{}
 }
 
-func (s *Store) Create(text, imageMIME string, imageData []byte) Entry {
+func (s *Store) Create(text, fileName, fileMIME string, fileData []byte) Entry {
 	entry := Entry{
 		ID:        newEntryID(s.counter.Add(1)),
 		CreatedAt: time.Now().UTC(),
 		Text:      text,
-		ImageMIME: imageMIME,
-		ImageData: append([]byte(nil), imageData...),
+		FileName:  fileName,
+		FileMIME:  fileMIME,
+		FileData:  append([]byte(nil), fileData...),
 	}
 
 	s.mu.Lock()
@@ -42,10 +44,23 @@ func (s *Store) Entries() []Entry {
 	out := make([]Entry, 0, len(s.entries))
 	for i := len(s.entries) - 1; i >= 0; i-- {
 		entry := s.entries[i]
-		entry.ImageData = append([]byte(nil), entry.ImageData...)
+		entry.FileData = append([]byte(nil), entry.FileData...)
 		out = append(out, entry)
 	}
 	return out
+}
+
+func (s *Store) EntryByID(id string) (Entry, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	for _, entry := range s.entries {
+		if entry.ID == id {
+			entry.FileData = append([]byte(nil), entry.FileData...)
+			return entry, true
+		}
+	}
+	return Entry{}, false
 }
 
 func entryToDTO(entry Entry) EntryDTO {
@@ -53,10 +68,17 @@ func entryToDTO(entry Entry) EntryDTO {
 		ID:        entry.ID,
 		CreatedAt: entry.CreatedAt,
 		Text:      entry.Text,
-		ImageMIME: entry.ImageMIME,
+		FileName:  entry.FileName,
+		FileMIME:  entry.FileMIME,
 	}
-	if len(entry.ImageData) > 0 {
-		dto.ImageBase64 = base64.StdEncoding.EncodeToString(entry.ImageData)
+
+	if len(entry.FileData) > 0 {
+		dto.FileSize = len(entry.FileData)
+		dto.FileDownloadURL = "/api/files/" + entry.ID
+	}
+	if len(entry.FileData) > 0 && strings.HasPrefix(strings.ToLower(entry.FileMIME), "image/") {
+		dto.ImageMIME = entry.FileMIME
+		dto.ImageBase64 = base64.StdEncoding.EncodeToString(entry.FileData)
 	}
 	return dto
 }

@@ -33,7 +33,8 @@ gonetclip -listen 0.0.0.0:55123
 
 - Single binary with embedded web assets (`go:embed`)
 - Shared append-only feed (newest first)
-- Supports pasted plain text and pasted images
+- Supports pasted plain text, images, and arbitrary files
+- Non-image files are shared as downloadable attachments
 - Live updates over WebSocket
 - In-memory only: everything is deleted when the process exits
 

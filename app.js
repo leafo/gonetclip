@@ -1,17 +1,24 @@
 (() => {
   const entriesEl = document.getElementById("entries");
   const stateEl = document.getElementById("connection-state");
+  const stateTextEl = document.getElementById("connection-state-text");
   const textInput = document.getElementById("text-input");
   const shareTextBtn = document.getElementById("share-text");
-  const pasteZone = document.getElementById("paste-zone");
 
   const entries = [];
   const byID = new Map();
   let socket;
   let reconnectDelayMs = 800;
 
-  function updateConnectionState(text) {
-    stateEl.textContent = text;
+  function setConnectionState(state) {
+    const labels = {
+      connecting: "Connecting",
+      connected: "Connected",
+      reconnecting: "Reconnecting",
+      disconnected: "Disconnected",
+    };
+    stateEl.dataset.state = state;
+    stateTextEl.textContent = labels[state] || "Disconnected";
   }
 
   function formatTime(value) {
@@ -81,6 +88,16 @@
         wrapper.appendChild(img);
       }
 
+      if (entry.file_download_url && entry.file_name && !entry.image_base64) {
+        const link = document.createElement("a");
+        link.className = "entry-file-link";
+        link.href = entry.file_download_url;
+        link.download = entry.file_name;
+        const size = Number.isFinite(entry.file_size) ? ` (${entry.file_size} bytes)` : "";
+        link.textContent = `Download ${entry.file_name}${size}`;
+        wrapper.appendChild(link);
+      }
+
       entriesEl.appendChild(wrapper);
     }
   }
@@ -98,11 +115,12 @@
 
   function openSocket() {
     const protocol = location.protocol === "https:" ? "wss" : "ws";
+    setConnectionState("connecting");
     socket = new WebSocket(`${protocol}://${location.host}/ws`);
 
     socket.addEventListener("open", () => {
       reconnectDelayMs = 800;
-      updateConnectionState("Live updates connected");
+      setConnectionState("connected");
     });
 
     socket.addEventListener("message", (evt) => {
@@ -126,12 +144,13 @@
     });
 
     socket.addEventListener("close", () => {
-      updateConnectionState("Disconnected, reconnecting...");
+      setConnectionState("reconnecting");
       setTimeout(openSocket, reconnectDelayMs);
       reconnectDelayMs = Math.min(reconnectDelayMs * 1.7, 10000);
     });
 
     socket.addEventListener("error", () => {
+      setConnectionState("disconnected");
       socket.close();
     });
   }
@@ -149,41 +168,74 @@
     return new Promise((resolve, reject) => {
       const reader = new FileReader();
       reader.onload = () => resolve(String(reader.result || ""));
-      reader.onerror = () => reject(new Error("failed to read clipboard image"));
+      reader.onerror = () => reject(new Error("failed to read clipboard file"));
       reader.readAsDataURL(file);
     });
   }
 
-  async function payloadFromClipboardEvent(event) {
-    const data = event.clipboardData;
-    if (!data) {
-      return { text: "", image: null };
+  function fileFromClipboard(data) {
+    for (const item of data?.items || []) {
+      if (item.kind === "file") {
+        return item.getAsFile();
+      }
     }
+    return null;
+  }
 
-    const text = data.getData("text/plain") || "";
-    let image = null;
+  function snapshotClipboardData(data) {
+    const types = Array.from(data?.types || []);
+    const items = Array.from(data?.items || []).map((item) => {
+      const snapshot = {
+        kind: item.kind,
+        type: item.type,
+      };
 
-    for (const item of data.items || []) {
-      if (item.kind === "file" && item.type.startsWith("image/")) {
+      if (item.kind === "file") {
         const file = item.getAsFile();
-        if (!file) {
-          continue;
+        if (file) {
+          snapshot.file = {
+            name: file.name,
+            size: file.size,
+            type: file.type,
+            lastModified: file.lastModified,
+          };
         }
+      }
 
-        const dataURL = await fileToDataURL(file);
-        image = {
-          mime: file.type,
-          data_base64: dataURLToBase64(dataURL),
-        };
-        break;
+      return snapshot;
+    });
+
+    const dataByType = {};
+    for (const type of types) {
+      try {
+        dataByType[type] = data.getData(type);
+      } catch (_err) {
+        dataByType[type] = null;
       }
     }
 
-    return { text, image };
+    return { types, items, dataByType };
+  }
+
+  async function payloadFromClipboardData(data) {
+    const text = data.getData("text/plain") || "";
+    const file = fileFromClipboard(data);
+    let payloadFile = null;
+
+    if (file) {
+      const dataURL = await fileToDataURL(file);
+      payloadFile = {
+        name: file.name || "",
+        mime: file.type || "application/octet-stream",
+        data_base64: dataURLToBase64(dataURL),
+      };
+    }
+
+    return { text, file: payloadFile };
   }
 
   async function submitPayload(payload) {
-    if (!payload.text && !payload.image) {
+    if (!payload.text && !payload.file) {
       return;
     }
 
@@ -204,19 +256,6 @@
     }
   }
 
-  async function handlePaste(event) {
-    event.preventDefault();
-
-    try {
-      const payload = await payloadFromClipboardEvent(event);
-      await submitPayload(payload);
-      textInput.value = "";
-    } catch (err) {
-      updateConnectionState(`Paste failed: ${err.message}`);
-      setTimeout(() => updateConnectionState("Live updates connected"), 2500);
-    }
-  }
-
   shareTextBtn.addEventListener("click", async () => {
     const text = textInput.value;
     if (!text) {
@@ -227,51 +266,67 @@
       await submitPayload({ text });
       textInput.value = "";
     } catch (err) {
-      updateConnectionState(`Submit failed: ${err.message}`);
+      console.error("Submit failed:", err);
     }
   });
 
-  pasteZone.addEventListener("paste", handlePaste);
-  pasteZone.addEventListener("dragover", (event) => {
+  document.addEventListener("paste", async (event) => {
+    const data = event.clipboardData;
+    if (!data) {
+      console.log("[gonetclip] global paste clipboardData snapshot", null);
+      return;
+    }
+    console.log(
+      "[gonetclip] global paste clipboardData snapshot",
+      snapshotClipboardData(data),
+    );
+
+    const hasFile = fileFromClipboard(data) !== null;
+    if (event.target === textInput && !hasFile) {
+      return;
+    }
+
+    event.preventDefault();
+    try {
+      const payload = await payloadFromClipboardData(data);
+      await submitPayload(payload);
+    } catch (err) {
+      console.error("Paste failed:", err);
+    }
+  });
+  document.addEventListener("dragover", (event) => {
     event.preventDefault();
   });
-  pasteZone.addEventListener("drop", async (event) => {
+  document.addEventListener("drop", async (event) => {
     event.preventDefault();
 
     const files = Array.from(event.dataTransfer?.files || []);
-    const imageFile = files.find((file) => file.type.startsWith("image/"));
-    if (!imageFile) {
+    const droppedFile = files[0];
+    if (!droppedFile) {
       return;
     }
 
     try {
-      const dataURL = await fileToDataURL(imageFile);
+      const dataURL = await fileToDataURL(droppedFile);
       await submitPayload({
-        image: {
-          mime: imageFile.type,
+        file: {
+          name: droppedFile.name || "",
+          mime: droppedFile.type || "application/octet-stream",
           data_base64: dataURLToBase64(dataURL),
         },
       });
     } catch (err) {
-      updateConnectionState(`Drop failed: ${err.message}`);
+      console.error("Drop failed:", err);
     }
-  });
-
-  document.addEventListener("paste", (event) => {
-    const target = event.target;
-    if (target === textInput || target === pasteZone) {
-      return;
-    }
-    handlePaste(event);
   });
 
   (async () => {
     renderEntries();
     await fetchSnapshot();
     openSocket();
-    updateConnectionState("Live updates connected");
   })().catch((err) => {
-    updateConnectionState(`Startup failed: ${err.message}`);
+    console.error("Startup failed:", err);
+    setConnectionState("disconnected");
     openSocket();
   });
 })();

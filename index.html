@@ -8,23 +8,19 @@
   </head>
   <body>
     <main class="app-shell">
-      <header>
-        <h1>gonetclip</h1>
-        <p class="tagline">Shared LAN clipboard relay. Paste once, see everywhere.</p>
-        <p id="connection-state" class="state">Connecting...</p>
-      </header>
+      <p id="connection-state" class="state" data-state="connecting" aria-live="polite">
+        <span class="state-dot" aria-hidden="true"></span>
+        <span id="connection-state-text">Connecting</span>
+      </p>
 
       <section class="composer" aria-label="Compose clipboard item">
         <label for="text-input">Text</label>
-        <textarea id="text-input" rows="4" placeholder="Type text here or paste into the zone below"></textarea>
-        <button id="share-text" type="button">Share Text</button>
-        <div id="paste-zone" tabindex="0" role="region" aria-label="Paste zone">
-          Click here and paste with Ctrl+V / Cmd+V to share clipboard text and images.
-        </div>
+        <textarea id="text-input" rows="4" placeholder="Type text here"></textarea>
+        <button id="share-text" type="button">Send</button>
       </section>
 
       <section>
-        <h2>Shared Feed</h2>
+        <h2>Pasted items</h2>
         <div id="entries" class="entries" aria-live="polite"></div>
       </section>
     </main>

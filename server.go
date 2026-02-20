@@ -6,7 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"mime"
 	"net/http"
+	"path"
+	"strconv"
 	"strings"
 
 	"github.com/gorilla/websocket"
@@ -38,6 +41,7 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("/assets/app.js", s.handleAppJS)
 	mux.HandleFunc("/assets/styles.css", s.handleStylesCSS)
 	mux.HandleFunc("/api/entries", s.handleEntries)
+	mux.HandleFunc("/api/files/", s.handleFileDownload)
 	mux.HandleFunc("/ws", s.handleWS)
 	return mux
 }
@@ -109,35 +113,29 @@ func (s *Server) handleCreateEntry(w http.ResponseWriter, r *http.Request) {
 	}
 
 	text := req.Text
-	imageMIME, imageData, err := parseImagePayload(req.Image)
+	fileName, fileMIME, fileData, err := parseFilePayload(req.File)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	if text == "" && len(imageData) == 0 {
-		http.Error(w, "entry must include text or image", http.StatusBadRequest)
+	if text == "" && len(fileData) == 0 {
+		http.Error(w, "entry must include text or file", http.StatusBadRequest)
 		return
 	}
 
-	entry := s.store.Create(text, imageMIME, imageData)
+	entry := s.store.Create(text, fileName, fileMIME, fileData)
 	dto := entryToDTO(entry)
 	writeJSON(w, http.StatusCreated, dto)
 
 	s.hub.Broadcast(WSMessage{Type: "entry_created", Entry: &dto})
 }
 
-func parseImagePayload(payload *ImagePayload) (string, []byte, error) {
+func parseFilePayload(payload *FilePayload) (string, string, []byte, error) {
 	if payload == nil {
-		return "", nil, nil
-	}
-	if payload.MIME == "" {
-		return "", nil, errors.New("image mime is required")
-	}
-	if !strings.HasPrefix(strings.ToLower(payload.MIME), "image/") {
-		return "", nil, errors.New("unsupported image mime type")
+		return "", "", nil, nil
 	}
 	if payload.DataBase64 == "" {
-		return "", nil, errors.New("image data is required")
+		return "", "", nil, errors.New("file data is required")
 	}
 
 	data := payload.DataBase64
@@ -146,9 +144,72 @@ func parseImagePayload(payload *ImagePayload) (string, []byte, error) {
 	}
 	decoded, err := base64.StdEncoding.DecodeString(data)
 	if err != nil {
-		return "", nil, errors.New("invalid base64 image data")
+		return "", "", nil, errors.New("invalid base64 file data")
 	}
-	return payload.MIME, decoded, nil
+
+	fileMIME := strings.TrimSpace(payload.MIME)
+	if fileMIME == "" {
+		fileMIME = "application/octet-stream"
+	}
+	fileName := sanitizeFileName(payload.Name)
+	if fileName == "" {
+		fileName = defaultFileName(fileMIME)
+	}
+
+	return fileName, fileMIME, decoded, nil
+}
+
+func (s *Server) handleFileDownload(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	id := strings.TrimPrefix(r.URL.Path, "/api/files/")
+	if id == "" || strings.Contains(id, "/") {
+		http.NotFound(w, r)
+		return
+	}
+
+	entry, ok := s.store.EntryByID(id)
+	if !ok || len(entry.FileData) == 0 {
+		http.NotFound(w, r)
+		return
+	}
+
+	fileMIME := entry.FileMIME
+	if fileMIME == "" {
+		fileMIME = "application/octet-stream"
+	}
+	fileName := sanitizeFileName(entry.FileName)
+	if fileName == "" {
+		fileName = defaultFileName(fileMIME)
+	}
+
+	w.Header().Set("Content-Type", fileMIME)
+	w.Header().Set("Content-Length", strconv.Itoa(len(entry.FileData)))
+	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", fileName))
+	_, _ = w.Write(entry.FileData)
+}
+
+func sanitizeFileName(name string) string {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return ""
+	}
+	name = path.Base(strings.ReplaceAll(name, "\\", "/"))
+	if name == "." || name == "/" {
+		return ""
+	}
+	return name
+}
+
+func defaultFileName(fileMIME string) string {
+	exts, err := mime.ExtensionsByType(fileMIME)
+	if err == nil && len(exts) > 0 {
+		return "clipboard" + exts[0]
+	}
+	return "clipboard.bin"
 }
 
 func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {

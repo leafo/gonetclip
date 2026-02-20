@@ -8,8 +8,8 @@ import (
 
 func TestStoreEntriesNewestFirst(t *testing.T) {
 	store := NewStore()
-	store.Create("first", "", nil)
-	store.Create("second", "", nil)
+	store.Create("first", "", "", nil)
+	store.Create("second", "", "", nil)
 
 	entries := store.Entries()
 	if len(entries) != 2 {
@@ -33,7 +33,7 @@ func TestStoreConcurrentCreate(t *testing.T) {
 		i := i
 		go func() {
 			defer wg.Done()
-			store.Create(strconv.Itoa(i), "", nil)
+			store.Create(strconv.Itoa(i), "", "", nil)
 		}()
 	}
 	wg.Wait()
