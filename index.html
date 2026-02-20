@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>gonetclip</title>
+    <link rel="stylesheet" href="/assets/styles.css">
+  </head>
+  <body>
+    <main class="app-shell">
+      <header>
+        <h1>gonetclip</h1>
+        <p class="tagline">Shared LAN clipboard relay. Paste once, see everywhere.</p>
+        <p id="connection-state" class="state">Connecting...</p>
+      </header>
+
+      <section class="composer" aria-label="Compose clipboard item">
+        <label for="text-input">Text</label>
+        <textarea id="text-input" rows="4" placeholder="Type text here or paste into the zone below"></textarea>
+        <button id="share-text" type="button">Share Text</button>
+        <div id="paste-zone" tabindex="0" role="region" aria-label="Paste zone">
+          Click here and paste with Ctrl+V / Cmd+V to share clipboard text and images.
+        </div>
+      </section>
+
+      <section>
+        <h2>Shared Feed</h2>
+        <div id="entries" class="entries" aria-live="polite"></div>
+      </section>
+    </main>
+    <script src="/assets/app.js"></script>
+  </body>
+</html>
