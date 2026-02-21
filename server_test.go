@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -156,6 +157,42 @@ func TestMaxRequestBytes(t *testing.T) {
 
 	if res.StatusCode != http.StatusRequestEntityTooLarge {
 		t.Fatalf("expected %d, got %d", http.StatusRequestEntityTooLarge, res.StatusCode)
+	}
+}
+
+func TestBasicAuthProtection(t *testing.T) {
+	srv := NewServer(0)
+	srv.SetPassword("secret123")
+	ts := httptest.NewServer(srv.Routes())
+	defer ts.Close()
+
+	res, err := http.Get(ts.URL + "/")
+	if err != nil {
+		t.Fatalf("get index without auth: %v", err)
+	}
+	defer res.Body.Close()
+
+	if res.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("expected %d, got %d", http.StatusUnauthorized, res.StatusCode)
+	}
+	if got := res.Header.Get("WWW-Authenticate"); !strings.Contains(got, "Basic") {
+		t.Fatalf("expected WWW-Authenticate Basic header, got %q", got)
+	}
+
+	req, err := http.NewRequest(http.MethodGet, ts.URL+"/api/entries", nil)
+	if err != nil {
+		t.Fatalf("new request: %v", err)
+	}
+	req.SetBasicAuth("any-user", "secret123")
+
+	res2, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("get entries with auth: %v", err)
+	}
+	defer res2.Body.Close()
+
+	if res2.StatusCode != http.StatusOK {
+		t.Fatalf("expected %d, got %d", http.StatusOK, res2.StatusCode)
 	}
 }
 

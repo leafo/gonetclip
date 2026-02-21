@@ -22,11 +22,18 @@ Flags:
 
 - `-listen` listen address (default `0.0.0.0:42817`)
 - `-max-request-bytes` max request size in bytes (`0` means unlimited)
+- `-password` enable HTTP Basic auth with the provided password
 
 Example:
 
 ```bash
 gonetclip -listen 0.0.0.0:55123
+```
+
+Enable password protection:
+
+```bash
+gonetclip -password "your-secret"
 ```
 
 ## Features

@@ -18,9 +18,11 @@ import (
 func main() {
 	listenAddr := flag.String("listen", "0.0.0.0:42817", "listen address")
 	maxRequestBytes := flag.Int64("max-request-bytes", 0, "maximum request body size in bytes (0 = unlimited)")
+	password := flag.String("password", "", "enable HTTP Basic auth with this password")
 	flag.Parse()
 
 	server := NewServer(*maxRequestBytes)
+	server.SetPassword(*password)
 	httpServer := &http.Server{
 		Addr:              *listenAddr,
 		Handler:           server.Routes(),
@@ -28,6 +30,9 @@ func main() {
 	}
 
 	printURLs(*listenAddr)
+	if *password != "" {
+		log.Printf("HTTP Basic auth enabled")
+	}
 
 	errCh := make(chan error, 1)
 	go func() {

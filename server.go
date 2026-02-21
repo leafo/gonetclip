@@ -1,6 +1,7 @@
 package main
 
 import (
+	"crypto/subtle"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -20,6 +21,7 @@ type Server struct {
 	hub             *Hub
 	upgrader        websocket.Upgrader
 	maxRequestBytes int64
+	password        string
 }
 
 func NewServer(maxRequestBytes int64) *Server {
@@ -35,6 +37,10 @@ func NewServer(maxRequestBytes int64) *Server {
 	}
 }
 
+func (s *Server) SetPassword(password string) {
+	s.password = password
+}
+
 func (s *Server) Routes() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", s.handleIndex)
@@ -44,7 +50,30 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("/api/entries", s.handleEntries)
 	mux.HandleFunc("/api/files/", s.handleFileDownload)
 	mux.HandleFunc("/ws", s.handleWS)
-	return mux
+
+	var handler http.Handler = mux
+	if s.password != "" {
+		handler = s.basicAuthMiddleware(handler)
+	}
+	return handler
+}
+
+func (s *Server) basicAuthMiddleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if s.password == "" {
+			next.ServeHTTP(w, r)
+			return
+		}
+
+		_, password, ok := r.BasicAuth()
+		if !ok || subtle.ConstantTimeCompare([]byte(password), []byte(s.password)) != 1 {
+			w.Header().Set("WWW-Authenticate", `Basic realm="gonetclip", charset="UTF-8"`)
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+
+		next.ServeHTTP(w, r)
+	})
 }
 
 func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
